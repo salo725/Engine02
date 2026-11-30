@@ -1,0 +1,77 @@
+name: prepare-image
+
+# Produces the preinstalled Android system image that ships inside the
+# Engine02 all-in-one bundle:
+#   boots the Android-x86 8.1-r6 installer in QEMU, drives it unattended
+#   via the monitor (GRUB -> Advanced options -> Auto Installation),
+#   converts the finished disk to a compressed qcow2, then smoke-boots it.
+# Artifacts: grub-submenu.png, progress-*.png, final-state.png, smoke-boot.png,
+#            android-x86-8.1-r6-preinstalled.qcow2
+
+on:
+  workflow_dispatch:
+    inputs:
+      iso_url:
+        description: "Android-x86 ISO URL"
+        default: "https://downloads.sourceforge.net/project/android-x86/Release%208.1/android-x86_64-8.1-r6.iso"
+        required: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-image:
+    name: android-x86 auto-install (qcow2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install QEMU + Pillow
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y qemu-system-x86 qemu-utils python3-pil
+
+      - name: Download installer ISO
+        run: |
+          mkdir -p vm
+          curl -sSL --retry 10 --retry-delay 5 -o vm/android-x86_64-8.1-r6.iso "${{ github.event.inputs.iso_url }}"
+          ls -la vm/
+
+      - name: Run unattended install
+        run: |
+          python3 scripts/autoinstall.py
+        env:
+          VM_DIR: ${{ github.workspace }}/vm
+          QEMU: qemu-system-x86_64
+          VM_RAM: "2048"
+
+      - name: Upload screenshots (verification)
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-screenshots
+          path: |
+            vm/shots/*.png
+            vm/smoke-boot.png
+          if-no-files-found: warn
+
+      - name: Upload serial log (diagnostics)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: install-logs
+          path: |
+            vm/serial-install.log
+            vm/qemu-install.out
+          if-no-files-found: warn
+
+      - name: Upload preinstalled image
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-x86-8.1-r6-preinstalled
+          path: vm/android-x86-8.1-r6-preinstalled.qcow2
+          compression-level: 0
+          if-no-files-found: error
