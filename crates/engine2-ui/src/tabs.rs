@@ -198,19 +198,25 @@ impl Engine2App {
 
                     // --- Android navigation ---
                     if side_btn(ui, "Bk", "Back (Android nav)").clicked() {
-                        self.adb_task(|adb| adb.shell("input keyevent 4")
-                            .map(|_| "Back".into())
-                            .unwrap_or_else(|e| format!("back: {e}")));
+                        self.adb_task(|adb| {
+                            adb.shell("input keyevent 4")
+                                .map(|_| "Back".into())
+                                .unwrap_or_else(|e| format!("back: {e}"))
+                        });
                     }
                     if side_btn(ui, "Ho", "Home (Android nav)").clicked() {
-                        self.adb_task(|adb| adb.shell("input keyevent 3")
-                            .map(|_| "Home".into())
-                            .unwrap_or_else(|e| format!("home: {e}")));
+                        self.adb_task(|adb| {
+                            adb.shell("input keyevent 3")
+                                .map(|_| "Home".into())
+                                .unwrap_or_else(|e| format!("home: {e}"))
+                        });
                     }
                     if side_btn(ui, "Re", "Recents (Android nav)").clicked() {
-                        self.adb_task(|adb| adb.shell("input keyevent 187")
-                            .map(|_| "Recents".into())
-                            .unwrap_or_else(|e| format!("recents: {e}")));
+                        self.adb_task(|adb| {
+                            adb.shell("input keyevent 187")
+                                .map(|_| "Recents".into())
+                                .unwrap_or_else(|e| format!("recents: {e}"))
+                        });
                     }
                     ui.separator();
 
@@ -220,17 +226,21 @@ impl Engine2App {
                         let v = (cur + 10).clamp(0, 100) as u8;
                         self.settings.active_mut().audio_volume = v;
                         let _ = self.settings.save();
-                        self.adb_task(move |adb| adb.set_volume_percent(v)
-                            .map(|_| format!("volume {v}%"))
-                            .unwrap_or_else(|e| format!("volume: {e}")));
+                        self.adb_task(move |adb| {
+                            adb.set_volume_percent(v)
+                                .map(|_| format!("volume {v}%"))
+                                .unwrap_or_else(|e| format!("volume: {e}"))
+                        });
                     }
                     if side_btn(ui, "V-", "Volume down (-10)").clicked() {
                         let v = (cur - 10).clamp(0, 100) as u8;
                         self.settings.active_mut().audio_volume = v;
                         let _ = self.settings.save();
-                        self.adb_task(move |adb| adb.set_volume_percent(v)
-                            .map(|_| format!("volume {v}%"))
-                            .unwrap_or_else(|e| format!("volume: {e}")));
+                        self.adb_task(move |adb| {
+                            adb.set_volume_percent(v)
+                                .map(|_| format!("volume {v}%"))
+                                .unwrap_or_else(|e| format!("volume: {e}"))
+                        });
                     }
                     ui.separator();
 
@@ -239,9 +249,11 @@ impl Engine2App {
                         self.screenshot();
                     }
                     if side_btn(ui, "Vib", "Vibrate").clicked() {
-                        self.adb_task(|adb| adb.vibrate(300)
-                            .map(|_| "vibration sent".into())
-                            .unwrap_or_else(|e| format!("vibrate: {e}")));
+                        self.adb_task(|adb| {
+                            adb.vibrate(300)
+                                .map(|_| "vibration sent".into())
+                                .unwrap_or_else(|e| format!("vibrate: {e}"))
+                        });
                     }
                     if side_btn(ui, "APK", "Install the .apk path set in the Apps tab").clicked() {
                         let path = self.install_path.trim().to_string();

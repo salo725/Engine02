@@ -67,7 +67,9 @@ fn find_qemu_in(root: &Path) -> (Option<PathBuf>, Option<PathBuf>, Vec<PathBuf>)
             root.join("runtime/qemu/usr/share/seabios"),
             root.join("runtime/qemu/share/qemu"),
             root.join("runtime/qemu/mingw64/share/qemu"),
-            q.parent().map(|p| p.join("../share/qemu")).unwrap_or_default(),
+            q.parent()
+                .map(|p| p.join("../share/qemu"))
+                .unwrap_or_default(),
         ] {
             if d.exists() {
                 data_dirs.push(d);

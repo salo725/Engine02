@@ -404,10 +404,7 @@ fn cmd_start(args: &[String]) -> i32 {
         }
     };
     println!("{}", plan.cmdline());
-    let spawn_env = bundle
-        .as_ref()
-        .map(|b| b.spawn_env())
-        .unwrap_or_default();
+    let spawn_env = bundle.as_ref().map(|b| b.spawn_env()).unwrap_or_default();
     match instance::start(&plan, &dirs, &cfg.name, &spawn_env) {
         Ok(vm) => {
             println!(

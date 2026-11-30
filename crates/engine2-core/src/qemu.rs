@@ -213,7 +213,10 @@ pub fn build_launch(
     // installer and "qcow2" for all-in-one bundle overlays (backed by the
     // bundled read-only system image).
     args.push("-drive".into());
-    args.push(format!("file={},if=virtio,format={disk_fmt}", disk.display()));
+    args.push(format!(
+        "file={},if=virtio,format={disk_fmt}",
+        disk.display()
+    ));
 
     // When running from the all-in-one bundle, point QEMU at its own BIOS /
     // keymap directories so the binary is fully self-contained.
