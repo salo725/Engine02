@@ -10,6 +10,7 @@
 use engine2_core::qemu::OsKind;
 use std::path::Path;
 use std::process::Command;
+use std::time::Duration;
 
 /// Backends to try, in order, per host OS.
 pub fn backend_candidates(os: OsKind) -> &'static [&'static str] {
@@ -19,7 +20,10 @@ pub fn backend_candidates(os: OsKind) -> &'static [&'static str] {
     }
 }
 
-/// Probe `qemu -audiodev help` and return the first usable backend.
+/// Probe `qemu -audiodev help` and return the first backend that actually
+/// initializes. Listing a driver is not enough: `-audiodev pa` on a machine
+/// without a Pulse daemon makes QEMU EXIT at startup ("pa_context_connect
+/// failed"), which killed every CI boot until we started test-driving it.
 /// `None` = no usable audio driver; callers must omit `-audiodev`.
 pub fn probe_backend(qemu: &Path) -> Option<String> {
     let out = Command::new(qemu)
@@ -33,10 +37,62 @@ pub fn probe_backend(qemu: &Path) -> Option<String> {
     } else {
         OsKind::Linux
     });
-    candidates
-        .iter()
-        .find(|c| text.lines().any(|l| l.trim() == **c))
-        .map(|c| c.to_string())
+    for cand in candidates {
+        // Skip drivers the build does not even know about.
+        if !text.lines().any(|l| l.trim() == *cand) {
+            continue;
+        }
+        if backend_boots(qemu, cand) {
+            return Some(cand.to_string());
+        }
+    }
+    None
+}
+
+/// Try to actually start QEMU with the candidate backend; a backend that
+/// fails to initialize kills QEMU within the first moments.
+fn backend_boots(qemu: &Path, backend: &str) -> bool {
+    let mut child = match Command::new(qemu)
+        .args([
+            "-name",
+            "engine2-audio-probe",
+            "-machine",
+            "pc,accel=tcg",
+            "-audiodev",
+            &format!("{backend},id=snd0"),
+            "-device",
+            "intel-hda",
+            "-device",
+            "hda-duplex,audiodev=snd0",
+            "-display",
+            "none",
+            "-nic",
+            "none",
+            "-serial",
+            "none",
+            "-monitor",
+            "none",
+        ])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    // Give it 1.5 s: a broken backend exits immediately, a working one stays.
+    std::thread::sleep(Duration::from_millis(1500));
+    match child.try_wait() {
+        // Still alive = backend initialized fine.
+        Ok(None) => {
+            let _ = child.kill();
+            let _ = child.wait();
+            true
+        }
+        // Exited (any code) = backend init failed.
+        Ok(Some(_)) => false,
+        Err(_) => false,
+    }
 }
 
 /// `-audiodev` arguments for a probed backend (None = no audio at all).

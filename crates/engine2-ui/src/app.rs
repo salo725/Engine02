@@ -98,6 +98,12 @@ pub struct Engine2App {
     pub fullscreen: bool,
 }
 
+/// Thread-side logging: mirror to stderr (CI captures it) and feed the UI log.
+fn tlog(log: &Sender<String>, msg: String) {
+    eprintln!("[engine2] {}", msg);
+    let _ = log.send(msg);
+}
+
 impl Engine2App {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         let mut settings = AppSettings::load();
@@ -394,7 +400,7 @@ impl Engine2App {
                         use std::io::BufRead;
                         let reader = std::io::BufReader::new(stderr);
                         for line in reader.lines().flatten() {
-                            let _ = log.send(format!("qemu: {line}"));
+                            tlog(&log, format!("qemu: {line}"));
                         }
                     });
                 }
@@ -423,34 +429,35 @@ impl Engine2App {
                     let adb = AdbClient::for_instance(&cfg);
                     match adb.ensure_server() {
                         Ok(()) => {
-                            let _ = log.send("ADB server reachable".into());
+                            tlog(&log, "ADB server reachable".into());
                             match adb.connect_guest() {
                                 Ok(m) => {
-                                    let _ = log.send(format!("ADB connect: {}", m.trim()));
+                                    tlog(&log, format!("ADB connect: {}", m.trim()));
                                 }
                                 Err(e) => {
-                                    let _ = log.send(format!(
-                                        "ADB connect failed (retrying during boot): {e}"
-                                    ));
+                                    tlog(
+                                        &log,
+                                        format!("ADB connect failed (retrying during boot): {e}"),
+                                    );
                                 }
                             }
                             match adb.wait_boot(std::time::Duration::from_secs(300)) {
                                 Ok(true) => {
                                     boot_flag.store(true, Ordering::Relaxed);
-                                    let _ = log.send("Guest boot completed".into());
+                                    tlog(&log, "Guest boot completed".into());
                                     // Apply volume after boot.
                                     let _ = adb.set_volume_percent(cfg.audio_volume);
                                 }
                                 Ok(false) => {
-                                    let _ = log.send("Guest boot timeout (300s)".into());
+                                    tlog(&log, "Guest boot timeout (300s)".into());
                                 }
                                 Err(e) => {
-                                    let _ = log.send(format!("Boot watcher error: {e}"));
+                                    tlog(&log, format!("Boot watcher error: {e}"));
                                 }
                             }
                         }
                         Err(e) => {
-                            let _ = log.send(format!("ADB: {e}"));
+                            tlog(&log, format!("ADB: {e}"));
                         }
                     }
                 });
@@ -504,7 +511,7 @@ impl Engine2App {
         std::thread::spawn(move || {
             let adb = AdbClient::for_instance(&cfg);
             let msg = f(&adb);
-            let _ = log.send(msg);
+            tlog(&log, msg);
             busy.store(false, Ordering::Relaxed);
         });
     }
