@@ -13,9 +13,19 @@ fn main() -> Result<(), eframe::Error> {
             .with_min_inner_size([1024.0, 640.0]),
         ..Default::default()
     };
+    // "--autostart" boots the VM immediately after the UI is up; used by the
+    // CI verification pipeline and by users who want the emulator to boot
+    // straight into Android when opened.
+    let autostart = std::env::args().any(|a| a == "--autostart");
     eframe::run_native(
         "Engine02",
         options,
-        Box::new(|cc| Box::new(app::Engine2App::new(cc))),
+        Box::new(move |cc| {
+            let mut app = Box::new(app::Engine2App::new(cc));
+            if autostart {
+                app.start_vm();
+            }
+            app
+        }),
     )
 }

@@ -75,3 +75,86 @@ jobs:
           path: vm/android-x86-8.1-r6-preinstalled.qcow2
           compression-level: 0
           if-no-files-found: error
+
+  gui-verification:
+    name: boot image inside the real UI (screenshot)
+    needs: [build-image]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install GUI/runtime deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb ffmpeg libxkbcommon-x11-0 \
+            qemu-system-x86 qemu-utils
+
+      - name: Build the UI (release)
+        run: cargo build --release -p engine2-ui
+
+      - name: Resolve image run
+        id: imagerun
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const res = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'prepare-image.yml',
+              status: 'success',
+              per_page: 1,
+            });
+            core.setOutput('id', String(res.data.workflow_runs[0].id));
+
+      - name: Download the freshly built image
+        uses: actions/download-artifact@v4
+        with:
+          name: android-x86-8.1-r6-preinstalled
+          path: bundle/image
+          run-id: ${{ steps.imagerun.outputs.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download platform-tools
+        run: |
+          mkdir -p bundle/tools
+          curl -sSL -o pt.zip "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+          python3 -c "import zipfile; zipfile.ZipFile('pt.zip').extractall('bundle/tools')"
+
+      - name: Assemble verification bundle (QEMU from distro, rest bundled)
+        run: |
+          mkdir -p bundle/runtime/qemu/usr/bin bundle/runtime/qemu/usr/share
+          ln -sf "$(command -v qemu-system-x86_64)" bundle/runtime/qemu/usr/bin/qemu-system-x86_64
+          ln -sf "$(command -v qemu-img)" bundle/runtime/qemu/usr/bin/qemu-img
+          ln -sfn /usr/share/qemu bundle/runtime/qemu/usr/share/qemu
+          ln -sfn /usr/share/seabios bundle/runtime/qemu/usr/share/seabios
+          cp target/release/engine2 bundle/
+          ls -la bundle bundle/image bundle/runtime/qemu/usr/bin
+          cd bundle && ./engine2-cli doctor
+
+      - name: Boot Android inside Engine02 and capture screenshots
+        run: |
+          rm -f /tmp/.X99-lock
+          Xvfb :99 -screen 0 1280x860x24 &
+          sleep 3
+          cd bundle
+          DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 ./engine2 --autostart > gui.log 2>&1 &
+          sleep 100
+          DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-100s.png || true
+          sleep 140
+          DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-240s.png || true
+          sleep 180
+          DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-420s.png || true
+          cat gui.log | head -40
+
+      - name: Upload GUI verification screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: gui-verification
+          path: |
+            bundle/shot-*.png
+            bundle/gui.log
+          if-no-files-found: warn
