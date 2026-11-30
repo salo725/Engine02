@@ -17,6 +17,9 @@ fn main() -> Result<(), eframe::Error> {
     // CI verification pipeline and by users who want the emulator to boot
     // straight into Android when opened.
     let autostart = std::env::args().any(|a| a == "--autostart");
+    if autostart {
+        eprintln!("[engine2] --autostart: booting the VM on startup");
+    }
     eframe::run_native(
         "Engine02",
         options,

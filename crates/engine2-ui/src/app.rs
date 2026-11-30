@@ -217,7 +217,10 @@ impl Engine2App {
     }
 
     pub fn log(&self, msg: impl Into<String>) {
-        let _ = self.log_tx.send(msg.into());
+        let m = msg.into();
+        // Mirror to stderr so headless/CI runs capture diagnostics in files.
+        eprintln!("[engine2] {}", m);
+        let _ = self.log_tx.send(m);
     }
 
     pub fn vm_running(&self) -> bool {
@@ -246,7 +249,7 @@ impl Engine2App {
             self.log("Cannot start: QEMU not found (see Settings tab)");
             return;
         };
-        let cfg = self.settings.active().clone();
+        let mut cfg = self.settings.active().clone();
         let dirs: InstanceDirs = instance::instance_dirs(&self.settings.data_root, &cfg.name);
         if let Err(e) = dirs.ensure() {
             self.log(format!("Cannot create instance dirs: {e}"));
@@ -275,6 +278,9 @@ impl Engine2App {
                         disk_fmt = "qcow2";
                         self.settings.active_mut().overlay_backed = true;
                         let _ = self.settings.save();
+                        // Keep the local clone in sync (it was taken before
+                        // the overlay existed) so the ISO check passes.
+                        cfg.overlay_backed = true;
                         self.log(format!(
                             "Created copy-on-write overlay over bundled image: {}",
                             dirs.disk.display()
