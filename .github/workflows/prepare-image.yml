@@ -38,12 +38,31 @@ jobs:
       - name: Download installer ISO
         run: |
           mkdir -p vm
-          # Abort stalled transfers instead of hanging: give up if <1KB/s
-          # for 60s, hard cap 15 min, retry failed transfers.
-          curl -sSL --retry 10 --retry-delay 5 --retry-all-errors \
-            --speed-limit 1000 --speed-time 60 --max-time 900 \
-            -o vm/android-x86_64-8.1-r6.iso "${{ github.event.inputs.iso_url }}"
-          ls -la vm/
+          ISO=vm/android-x86_64-8.1-r6.iso
+          # Candidate sources: SourceForge pool then explicit fast mirrors.
+          # Stalled transfers abort via --speed-limit and the per-attempt cap.
+          URLS=(
+            "https://downloads.sourceforge.net/project/android-x86/Release%208.1/android-x86_64-8.1-r6.iso"
+            "https://netcologne.dl.sourceforge.net/project/android-x86/Release%208.1/android-x86_64-8.1-r6.iso"
+            "https://phoenixnap.dl.sourceforge.net/project/android-x86/Release%208.1/android-x86_64-8.1-r6.iso"
+            "https://cyfuture.dl.sourceforge.net/project/android-x86/Release%208.1/android-x86_64-8.1-r6.iso"
+            "https://mirrors.aliyun.com/android-x86/8.1-r6/android-x86_64-8.1-r6.iso"
+          )
+          for u in "${URLS[@]}"; do
+            echo "trying: $u"
+            if curl -sSL --retry 3 --retry-delay 5 --retry-all-errors \
+                 --speed-limit 51200 --speed-time 30 --max-time 600 \
+                 -o "$ISO" "$u"; then
+              SIZE=$(stat -c%s "$ISO" 2>/dev/null || echo 0)
+              echo "downloaded: $SIZE bytes"
+              if [ "$SIZE" -gt 800000000 ]; then
+                echo "ISO OK from $u"
+                break
+              fi
+            fi
+          done
+          test -f "$ISO" && test "$(stat -c%s "$ISO")" -gt 800000000 \
+            || { echo "FATAL: no mirror produced a complete ISO"; exit 1; }
 
       - name: Run unattended install
         run: |
