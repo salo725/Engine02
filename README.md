@@ -1,5 +1,7 @@
 # Engine02
 
+[![CI](https://github.com/salo725/Engine02/actions/workflows/ci.yml/badge.svg)](https://github.com/salo725/Engine02/actions/workflows/ci.yml)
+
 A lightweight **Android emulator for low-end PCs, written in Rust** - targeting
 Free Fire / PUBG-class games on machines with 2-3 GB RAM.
 
