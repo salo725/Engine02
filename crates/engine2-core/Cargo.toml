@@ -1,0 +1,15 @@
+[package]
+name = "engine2-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 core: instance configuration, QEMU launch planning, VM lifecycle"
+
+[dependencies]
+serde.workspace = true
+anyhow.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

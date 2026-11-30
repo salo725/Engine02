@@ -1,0 +1,11 @@
+[package]
+name = "engine2-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 hardware bridge: ADB, VNC screen, GPU, audio, network and performance bridges"
+
+[dependencies]
+engine2-core.workspace = true
+anyhow.workspace = true

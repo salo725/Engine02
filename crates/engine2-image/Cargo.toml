@@ -1,0 +1,15 @@
+[package]
+name = "engine2-image"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 image manager: prebuilt Android image downloads, verification, disk creation, game trim"
+
+[dependencies]
+engine2-core.workspace = true
+engine2-bridge.workspace = true
+anyhow.workspace = true
+ureq.workspace = true
+sha2.workspace = true
+zip.workspace = true

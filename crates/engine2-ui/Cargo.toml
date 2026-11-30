@@ -1,0 +1,20 @@
+[package]
+name = "engine2-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 desktop UI (egui/eframe)"
+
+[[bin]]
+name = "engine2"
+path = "src/main.rs"
+
+[dependencies]
+engine2-core.workspace = true
+engine2-bridge.workspace = true
+engine2-keymap.workspace = true
+engine2-image.workspace = true
+engine2-settings.workspace = true
+anyhow.workspace = true
+eframe.workspace = true

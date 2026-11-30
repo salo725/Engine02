@@ -1,0 +1,12 @@
+[package]
+name = "engine2-keymap"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 key mapping engine: keyboard/mouse to touch translation profiles"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true

@@ -1,0 +1,19 @@
+[package]
+name = "engine2-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 headless CLI: doctor, selftest, start/stop/status, install, shell, screenshot, trim"
+
+[[bin]]
+name = "engine2-cli"
+path = "src/main.rs"
+
+[dependencies]
+engine2-core.workspace = true
+engine2-bridge.workspace = true
+engine2-keymap.workspace = true
+engine2-image.workspace = true
+engine2-settings.workspace = true
+anyhow.workspace = true

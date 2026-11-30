@@ -1,0 +1,14 @@
+[package]
+name = "engine2-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Engine02 settings persistence"
+
+[dependencies]
+engine2-core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+dirs.workspace = true

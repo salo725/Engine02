@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            artifact: engine2-linux-x64
+          - os: windows-latest
+            artifact: engine2-windows-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            .
+
+      - name: Install Linux runtime deps (xkb for winit)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libasound2-dev libudev-dev libfontconfig1-dev
+
+      - name: Format check
+        run: cargo fmt --all -- --check
+
+      - name: Build (release)
+        run: cargo build --release --workspace
+
+      - name: Clippy (non-blocking)
+        run: cargo clippy --workspace --all-targets -- -W clippy::all
+        continue-on-error: true
+
+      - name: Unit tests
+        run: cargo test --workspace
+
+      - name: Selftest (headless smoke test)
+        run: |
+          ./target/release/engine2-cli selftest
+          ./target/release/engine2-cli doctor || true
+
+      - name: Package (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p dist
+          cp target/release/engine2 dist/engine2
+          cp target/release/engine2-cli dist/engine2-cli
+          cp README.md LICENSE dist/
+          tar czf ${{ matrix.artifact }}.tar.gz -C dist .
+          ls -la ${{ matrix.artifact }}.tar.gz
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target/release/engine2.exe dist/
+          Copy-Item target/release/engine2-cli.exe dist/
+          Copy-Item README.md dist/
+          Copy-Item LICENSE dist/
+          Compress-Archive -Path dist/* -DestinationPath ${{ matrix.artifact }}.zip
+          Get-Item ${{ matrix.artifact }}.zip | Select-Object Name, Length
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.zip
+          if-no-files-found: ignore
