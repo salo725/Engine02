@@ -250,6 +250,7 @@ fn cmd_selftest() -> i32 {
                 OsKind::Linux,
                 "raw",
                 &[],
+                Some("pa"),
             )?;
             let j = plan.args.join(" ");
             anyhow::ensure!(j.contains("-machine pc,accel=kvm"), "machine flag missing");
@@ -396,6 +397,12 @@ fn cmd_start(args: &[String]) -> i32 {
         qemu::detect_os(),
         disk_fmt,
         &data_dirs,
+        if cfg.audio_enabled {
+            engine2_bridge::audio::probe_backend(&qemu)
+        } else {
+            None
+        }
+        .as_deref(),
     ) {
         Ok(p) => p,
         Err(e) => {

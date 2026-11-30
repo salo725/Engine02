@@ -90,6 +90,7 @@ pub struct Engine2App {
     pub qemu_found: Option<PathBuf>,
     pub accel: Option<AccelInfo>,
     pub gpu: String,
+    pub audio_backend: Option<String>,
     pub save_msg: String,
 
     // All-in-one bundle (exe + Android image + QEMU runtime + adb)
@@ -143,6 +144,9 @@ impl Engine2App {
             .as_deref()
             .and_then(|q| AccelInfo::detect(q).ok());
         let gpu = engine2_bridge::gpu::describe_gpu();
+        let audio_backend = qemu_found
+            .as_deref()
+            .and_then(engine2_bridge::audio::probe_backend);
 
         // Wire bundled adb so the ADB server starts without extra downloads.
         if let Some(a) = bundle.as_ref().and_then(|b| b.adb.clone()) {
@@ -210,6 +214,7 @@ impl Engine2App {
             qemu_found,
             accel,
             gpu,
+            audio_backend,
             save_msg: String::new(),
             bundle,
             fullscreen: false,
@@ -361,6 +366,11 @@ impl Engine2App {
             qemu::detect_os(),
             disk_fmt,
             &data_dirs,
+            if cfg.audio_enabled {
+                self.audio_backend.as_deref()
+            } else {
+                None
+            },
         ) {
             Ok(p) => p,
             Err(e) => {
@@ -755,6 +765,10 @@ impl Engine2App {
             .as_deref()
             .and_then(|q| AccelInfo::detect(q).ok());
         self.gpu = engine2_bridge::gpu::describe_gpu();
+        self.audio_backend = self
+            .qemu_found
+            .as_deref()
+            .and_then(engine2_bridge::audio::probe_backend);
     }
 
     /// Copy a dirty VNC frame into the egui texture.

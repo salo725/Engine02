@@ -1,9 +1,11 @@
 //! Pure-Rust RFB (VNC) client - the guest screen bridge.
 //!
 //! Engine02 renders the Android screen inside the Rust UI by talking RFB 3.8
-//! to QEMU's built-in VNC server (`-vnc 127.0.0.1:N`). We negotiate Raw
-//! encoding with a fixed little-endian BGRX 32bpp pixel format, which keeps
-//! the decoder trivial and avoids any dependency on libvncclient.
+//! to QEMU's built-in VNC server (`-vnc 127.0.0.1:N`). We keep the SERVER's
+//! default pixel format - QEMU reports 32bpp little-endian BGRX, exactly what
+//! [`bgrx_to_rgba`] consumes - and request Raw encoding only. Sending an
+//! explicit SetPixelFormat made QEMU 10.x drop the connection, so we never
+//! send one; the default layout is already zero-copy friendly.
 //!
 //! All RFB integers are big-endian EXCEPT the pixel-format fields, which are
 //! little-endian per RFC 6143.
@@ -154,29 +156,11 @@ impl VncSession {
             height,
             name: String::from_utf8_lossy(&nameb).into_owned(),
         };
-        sess.set_pixel_format()?;
+        // NOTE: we intentionally do NOT send SetPixelFormat. The server's
+        // default 32bpp LE BGRX layout is what we decode anyway, and QEMU 10
+        // resets the connection when handed an explicit format.
         sess.set_encodings_raw()?;
         Ok(sess)
-    }
-
-    /// Request BGRX 32bpp little-endian (u16 fields of the pixel format are LE).
-    fn set_pixel_format(&mut self) -> Result<()> {
-        let mut m = Vec::with_capacity(20);
-        m.push(0u8);
-        m.extend_from_slice(&[0u8, 0, 0]);
-        m.push(32); // bits-per-pixel
-        m.push(24); // depth
-        m.push(0); // big-endian flag
-        m.push(1); // true-colour flag
-        m.extend_from_slice(&255u16.to_le_bytes()); // red-max
-        m.extend_from_slice(&255u16.to_le_bytes()); // green-max
-        m.extend_from_slice(&255u16.to_le_bytes()); // blue-max
-        m.push(16); // red-shift
-        m.push(8); // green-shift
-        m.push(0); // blue-shift
-        m.extend_from_slice(&[0u8, 0, 0]);
-        self.stream.write_all(&m)?;
-        Ok(())
     }
 
     /// Only Raw encoding; we never asked for pseudo-encodings so none arrive.
@@ -362,6 +346,12 @@ pub fn spawn(addr: String, log: Sender<String>, stop_flag: Arc<AtomicBool>) -> V
     }
 }
 
+/// Thread-side logging: mirror to stderr (CI captures it) and into the UI log.
+fn logf(log: &Sender<String>, msg: String) {
+    eprintln!("[engine2-vnc] {}", msg);
+    let _ = log.send(msg);
+}
+
 fn vnc_thread_main(
     addr: String,
     frame: Arc<Mutex<FrameBuf>>,
@@ -369,7 +359,7 @@ fn vnc_thread_main(
     log: Sender<String>,
     stop: Arc<AtomicBool>,
 ) {
-    let _ = log.send(format!("VNC: connecting to {addr}"));
+    logf(&log, format!("VNC: connecting to {addr}"));
     let mut sess = None;
     for _ in 0..40 {
         if stop.load(Ordering::Relaxed) {
@@ -381,20 +371,23 @@ fn vnc_thread_main(
                 break;
             }
             Err(e) => {
-                let _ = log.send(format!("VNC retry: {e}"));
+                logf(&log, format!("VNC retry: {e}"));
                 std::thread::sleep(Duration::from_millis(500));
             }
         }
     }
     let Some(mut sess) = sess else {
-        let _ = log.send("VNC: giving up, guest screen unavailable".into());
+        logf(&log, "VNC: giving up, guest screen unavailable".into());
         return;
     };
     {
-        let _ = log.send(format!(
-            "VNC: connected, guest screen {}x{}",
-            sess.width, sess.height
-        ));
+        logf(
+            &log,
+            format!(
+                "VNC: connected, guest screen {}x{}",
+                sess.width, sess.height
+            ),
+        );
         let mut f = frame.lock().unwrap();
         *f = FrameBuf {
             w: sess.width,
@@ -404,7 +397,7 @@ fn vnc_thread_main(
         };
     }
     if sess.request_framebuffer(false).is_err() {
-        let _ = log.send("VNC: initial update request failed".into());
+        logf(&log, "VNC: initial update request failed".into());
         return;
     }
     let mut last_request = Instant::now();
@@ -421,7 +414,7 @@ fn vnc_thread_main(
                 ToVnc::Refresh => sess.request_framebuffer(false),
             };
             if let Err(e) = r {
-                let _ = log.send(format!("VNC input error: {e}"));
+                logf(&log, format!("VNC input error: {e}"));
             }
         }
         match sess.read_message() {
@@ -446,12 +439,12 @@ fn vnc_thread_main(
             }
             Ok(_) => {}
             Err(e) => {
-                let _ = log.send(format!("VNC stopped: {e}"));
+                logf(&log, format!("VNC stopped: {e}"));
                 break;
             }
         }
     }
-    let _ = log.send("VNC: reader thread exited".into());
+    logf(&log, "VNC: reader thread exited".into());
 }
 
 #[cfg(test)]

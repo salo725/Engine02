@@ -178,6 +178,7 @@ pub fn build_launch(
     os: OsKind,
     disk_fmt: &str,
     qemu_data_dirs: &[PathBuf],
+    audio_backend: Option<&str>,
 ) -> Result<LaunchPlan> {
     if cfg.ram_mb < 512 {
         return Err(anyhow!(
@@ -233,13 +234,16 @@ pub fn build_launch(
         args.push("d".into());
     }
 
-    // Graphics backend.
+    // Graphics backend. IMPORTANT: in the non-virgl paths we do NOT pass
+    // -device virtio-gpu-pci; QEMU's default VGA stays in place so that
+    // SeaBIOS/GRUB/kernel fbcon render to the display the VNC server mirrors.
+    // A bare virtio-gpu device has no console output on Android-x86 8.1/9
+    // (no fbcon backend), which leaves the guest screen permanently black.
     let want_virgl =
         matches!(cfg.gpu_mode, GpuMode::Auto | GpuMode::Virgl) && os == OsKind::Linux && virgl_ok;
     match cfg.gpu_mode {
         GpuMode::Software => {
             args.extend(["-display".into(), "none".into()]);
-            args.extend(["-device".into(), "virtio-gpu-pci".into()]);
         }
         _ if want_virgl => {
             // egl-headless provides the host EGL context virgl needs while we
@@ -249,7 +253,6 @@ pub fn build_launch(
         }
         _ => {
             args.extend(["-display".into(), "none".into()]);
-            args.extend(["-device".into(), "virtio-gpu-pci".into()]);
         }
     }
 
@@ -280,12 +283,9 @@ pub fn build_launch(
     args.push("-device".into());
     args.push("usb-tablet".into());
 
-    // Audio backend per host OS.
-    if cfg.audio_enabled {
-        let backend = match os {
-            OsKind::Linux => "pa",
-            OsKind::Windows => "dsound",
-        };
+    // Audio: only when the probed host backend exists (see bridge::audio).
+    // Hardcoding "pa" made QEMU exit at startup on builds without it.
+    if let Some(backend) = audio_backend {
         args.push("-audiodev".into());
         args.push(format!("{backend},id=snd0"));
         args.push("-device".into());
@@ -329,6 +329,7 @@ mod tests {
             OsKind::Linux,
             "raw",
             &[],
+            Some("pa"),
         )
         .unwrap()
     }
@@ -349,12 +350,14 @@ mod tests {
     }
 
     #[test]
-    fn tcg_falls_back_to_soft_gpu() {
+    fn tcg_falls_back_to_default_vga() {
         let p = plan("tcg", false);
         let j = p.args.join(" ");
         assert!(j.contains("accel=tcg"));
         assert!(!j.contains("egl-headless"));
-        assert!(j.contains("virtio-gpu-pci"));
+        // No virtio-gpu device: the default VGA must stay so the guest
+        // console (SeaBIOS/GRUB/fbcon) is visible over VNC.
+        assert!(!j.contains("virtio-gpu"));
     }
 
     #[test]
@@ -370,6 +373,7 @@ mod tests {
             OsKind::Linux,
             "raw",
             &[],
+            Some("pa"),
         )
         .unwrap();
         let j = p.args.join(" ");
@@ -391,10 +395,34 @@ mod tests {
             OsKind::Windows,
             "raw",
             &[],
+            None,
         )
         .unwrap();
         let j = p.args.join(" ");
         assert!(!j.contains("audiodev"));
+    }
+
+    #[test]
+    fn unknown_audio_backend_omits_audio() {
+        // A QEMU without the "pa" driver must launch WITHOUT audio instead
+        // of dying at startup (regression test).
+        let cfg = InstanceConfig::new_default("t");
+        let p = build_launch(
+            &cfg,
+            Path::new("/usr/bin/qemu-system-x86_64"),
+            Path::new("/tmp/t/disk.img"),
+            None,
+            "kvm",
+            false,
+            OsKind::Linux,
+            "raw",
+            &[],
+            None,
+        )
+        .unwrap();
+        let j = p.args.join(" ");
+        assert!(!j.contains("audiodev"));
+        assert!(j.contains("-vnc"));
     }
 
     #[test]
@@ -411,6 +439,7 @@ mod tests {
             OsKind::Linux,
             "qcow2",
             &dirs,
+            Some("pa"),
         )
         .unwrap();
         let j = p.args.join(" ");
@@ -433,6 +462,7 @@ mod tests {
             OsKind::Linux,
             "raw",
             &[],
+            Some("pa"),
         )
         .unwrap();
         let j = p.args.join(" ");
