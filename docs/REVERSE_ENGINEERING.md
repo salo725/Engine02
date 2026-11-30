@@ -127,3 +127,84 @@ Legend: [x] implemented in v0.1, [~] partial, [ ] planned v0.2+
 - **This report** was produced by architectural teardown, not by installing Windows-only
   binaries inside this Linux sandbox; the cited runtimes are their vendors' documented
   architectures. Engine02's own UI was built and screenshot-verified in this session.
+
+## 5. Control-layout teardown from captured competitor UIs
+
+Screenshots below were captured (fetched at full resolution and archived in this
+repository, `docs/competitors/`) from the vendors' published product shots and
+third-party reviews, to study exactly where each control sits before building the
+Engine02 side panel.
+
+### 5.1 LDPlayer 9 - the layout benchmark
+![LDPlayer 9 main window with the right-side control toolbar](competitors/ldplayer-ui.jpg)
+
+LDPlayer keeps ONE persistent vertical toolbar docked to the right edge of the
+guest screen (top-to-bottom): settings, volume, install-APK, screen record,
+rotate, shake, multi-instance, root toggle, clipboard, operation recorder,
+video record, location/spoof, screenshot, and a collapsible bottom group
+(back / home / recent-apps). Key takeaways adopted by Engine02:
+
+- the toolbar is always visible, ~48-64 px wide, icon-first with tooltips;
+- Android nav keys (back/home/recents) live at the BOTTOM of the toolbar;
+- volume is up/down stepper, not a slider, so it is usable mid-game.
+
+### 5.2 BlueStacks 5 - toolbar close-up
+![BlueStacks 5 right toolbar close-up](competitors/bluestacks-toolbar.jpg)
+![BlueStacks 5 running on a laptop](competitors/bluestacks-app.jpg)
+
+BlueStacks groups the toolbar as: back, keyboard-mapping, fullscreen,
+volume, install APK, screen record, screenshot, multi-instance, macros,
+eco mode, trim memory, location, and settings at the bottom. Their
+mouse-look (pointer capture -> camera swipe) remains the industry
+benchmark for shooters and is implemented in Engine02 as right-drag
+relative swipes.
+
+### 5.3 MuMu Player 12
+![MuMu Player 12 window](competitors/mumu-ui.png)
+
+MuMu folds most controls into the window title bar (keyboard mapping,
+volume, back) plus a start-menu-like dock; a cleaner look but less
+discoverable for new users than a persistent side rail.
+
+### 5.4 Google Android Emulator - the reference our stack mirrors
+![Google Android Emulator with its floating side toolbar](competitors/google-emulator.png)
+![Android Studio Device Manager](competitors/android-studio-device-manager.jpg)
+
+The Google emulator (QEMU-based, same runtime family as Engine02) floats a
+slim toolbar on the right edge: power, volume +/-, rotate, screenshot,
+back/home/overview, and "..." for the extended panel. This validates that a
+QEMU-backed guest with a host-side control rail is the canonical layout.
+
+### 5.5 What Engine02 v0.2 ships as a result
+
+Engine02 now docks a permanent right-side control panel (72 px) in its own
+UI: Back / Home / Recents (ADB keyevents 4/3/187), volume +10/-10,
+screenshot (Ctrl+Alt+S), vibrate, one-click APK install, keymap on/off,
+optimize (tune + trim), fullscreen toggle - the LDPlayer arrangement, with
+the left panel carrying navigation tabs (Screen / Apps / Keymap / Images /
+Settings / Logs) and a bottom status rail (QEMU, acceleration, GPU, data root).
+
+## 6. All-in-one bundle (the "download once, run" requirement)
+
+Competitors require big installers (LDPlayer ships a >300 MB installer with a
+bundled VirtualBox fork; BlueStacks installs a custom hypervisor layer).
+Engine02 ships the same way functionally, but as a portable folder that needs
+no installer and no first-run downloads:
+
+```text
+Engine02/                       <- one ZIP download, unzip and run
+  engine2(.exe)                 desktop app (Rust + egui)
+  engine2-cli(.exe)             headless CLI
+  image/android-x86-8.1-r6-preinstalled.qcow2   preinstalled Android OS
+  runtime/qemu/                 qemu-system-x86_64 + qemu-img + BIOS + libs
+  tools/platform-tools/         adb
+```
+
+- the Android OS is **preinstalled** in the image (built unattended by
+  `scripts/autoinstall.py` in CI: GRUB -> Advanced options -> Auto
+  Installation, then compressed to qcow2 and smoke-boot-verified);
+- first launch creates a per-instance **copy-on-write qcow2 overlay** on top
+  of the read-only bundled image, so every user gets a pristine Android boot
+  and their own data disk without touching the shared base;
+- the app detects this layout next to the executable (`engine2-core::Bundle`)
+  and requires nothing else: no QEMU install, no ISO download, no platform-tools.
