@@ -383,6 +383,8 @@ impl Engine2App {
                 egui::Align2::CENTER_CENTER,
                 if self.vm_running() {
                     "Waiting for guest screen..."
+                } else if self.bundle.as_ref().and_then(|b| b.system_image.clone()).is_some() {
+                    "Press Start to boot the guest.\nThe bundled preinstalled Android image boots directly:\nper-instance data lives in a copy-on-write overlay."
                 } else {
                     "Press Start to boot the guest.\nFirst boot runs the guided Android installer\n(pick an ISO in the Images tab)."
                 },

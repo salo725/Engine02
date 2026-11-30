@@ -63,6 +63,11 @@ fn instance_by_name(settings: &AppSettings, name: Option<&str>) -> engine2_core:
 
 fn adb_candidates(settings: &AppSettings) -> Vec<PathBuf> {
     let mut v = Vec::new();
+    if let Some(b) = engine2_core::Bundle::detect() {
+        if let Some(a) = b.adb {
+            v.push(a);
+        }
+    }
     if let Some(p) = &settings.adb_path {
         v.push(p.clone());
         let dir = engine2_core::paths::platform_tools_dir(&settings.data_root);
@@ -71,6 +76,16 @@ fn adb_candidates(settings: &AppSettings) -> Vec<PathBuf> {
     let pt = engine2_core::paths::platform_tools_dir(&settings.data_root);
     v.push(pt.join(if cfg!(windows) { "adb.exe" } else { "adb" }));
     v
+}
+
+/// QEMU resolution order: all-in-one bundle -> explicit setting -> PATH.
+fn resolve_qemu(settings: &AppSettings) -> Option<std::path::PathBuf> {
+    if let Some(b) = engine2_core::Bundle::detect() {
+        if b.qemu.is_some() {
+            return b.qemu;
+        }
+    }
+    qemu::find_qemu(settings.qemu_path.as_deref())
 }
 
 // ---------------------------------------------------------------------------
@@ -85,8 +100,20 @@ fn cmd_doctor() -> i32 {
     }
     println!("  data root:     {}", settings.data_root.display());
     println!("  gpu:           {}", engine2_bridge::gpu::describe_gpu());
+    if let Some(b) = engine2_core::Bundle::detect() {
+        println!("  bundle:        {} (all-in-one)", b.root.display());
+        println!(
+            "    image:       {}",
+            b.system_image
+                .as_ref()
+                .map(|p| p.display().to_string())
+                .unwrap_or_else(|| "none".into())
+        );
+    } else {
+        println!("  bundle:        none (using host-installed QEMU)");
+    }
 
-    match qemu::find_qemu(settings.qemu_path.as_deref()) {
+    match resolve_qemu(&settings) {
         Some(q) => {
             println!("  qemu:          {}", q.display());
             match engine2_bridge::perf::AccelInfo::detect(&q) {
@@ -321,7 +348,7 @@ fn cmd_start(args: &[String]) -> i32 {
         }
     }
     let cfg = instance_by_name(&settings, name.as_deref());
-    let Some(qemu) = qemu::find_qemu(settings.qemu_path.as_deref()) else {
+    let Some(qemu) = resolve_qemu(&settings) else {
         eprintln!("qemu-system-x86_64 not found - see engine2-cli doctor");
         return 1;
     };
@@ -344,7 +371,7 @@ fn cmd_start(args: &[String]) -> i32 {
             }
         }
     }
-    let accel = qemu::find_qemu(settings.qemu_path.as_deref())
+    let accel = resolve_qemu(&settings)
         .and_then(|q| engine2_bridge::perf::AccelInfo::detect(&q).ok())
         .map(|a| a.chosen)
         .unwrap_or_else(|| "tcg".into());

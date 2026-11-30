@@ -141,11 +141,28 @@ def main():
         mon.key("ret")
         print("auto-install selected", flush=True)
 
+        # The installer shows a final confirmation dialog:
+        #   "The installer will erase the whole /dev/sda ... Are you sure?"
+        # with <No> pre-selected. Send (Left, Enter) pairs on a schedule so
+        # the confirmation lands as soon as the dialog is up (stray keys sent
+        # earlier are harmless). Verified against the captured screenshots.
+        mon.shot("installer-before-confirm")
+        for attempt in range(6):
+            time.sleep(30)
+            mon.key("left")
+            time.sleep(0.4)
+            mon.key("ret")
+            mon.shot("confirm-%02d" % attempt)
+            print("confirmation attempt", attempt, flush=True)
+        mon.shot("after-confirm")
+
         # --- poll installer progress ---
         last_ppm = None
         stable = 0
-        deadline = time.time() + 22 * 60
+        disk_base = os.path.getsize(DISK)
+        deadline = time.time() + 30 * 60
         i = 0
+        wrote_data = False
         while time.time() < deadline:
             time.sleep(25)
             i += 1
@@ -160,16 +177,23 @@ def main():
                 Image.open(ppm).save(os.path.join(OUT, "progress-%02d.png" % i))
             except Exception:
                 pass
+            # The guest writes ~1.5-2 GB during a real install; growth past
+            # 400 MB proves the format+copy phase really started.
+            growth = os.path.getsize(DISK) - disk_base
+            if growth > 400 * 1024 * 1024:
+                wrote_data = True
             if last_ppm and os.path.exists(last_ppm) and os.path.exists(ppm):
                 if not screen_differs(last_ppm, ppm):
                     stable += 1
                 else:
                     stable = 0
             last_ppm = ppm
-            print("poll %d: stable=%d" % (i, stable), flush=True)
-            # >=4 consecutive identical screens after ~4 min => install finished
-            if stable >= 4 and i >= 9:
-                print("screen stable - install presumed complete", flush=True)
+            print("poll %d: stable=%d growth=%.1f MB wrote_data=%s"
+                  % (i, stable, growth / 1048576.0, wrote_data), flush=True)
+            # Screen static for >=4 polls AND the disk actually received the
+            # install => finished (typically the post-install reboot menu).
+            if stable >= 4 and wrote_data and i >= 9:
+                print("install complete (disk wrote + screen stable)", flush=True)
                 break
         mon.shot("final-state")
         mon.cmd("quit")
@@ -190,7 +214,11 @@ def main():
     if r.returncode != 0:
         print(r.stderr)
         sys.exit(1)
-    print("image ready:", out_img, os.path.getsize(out_img), "bytes", flush=True)
+    size = os.path.getsize(out_img)
+    print("image ready:", out_img, size, "bytes", flush=True)
+    if size < 200 * 1024 * 1024:
+        print("FATAL: qcow2 suspiciously small - the install did not complete", flush=True)
+        sys.exit(2)
 
     # --- smoke boot from disk (no CD) to prove it boots ---
     smoke_png = os.path.join(VM, "smoke-boot.png")

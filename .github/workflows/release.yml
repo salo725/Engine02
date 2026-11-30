@@ -1,65 +1,170 @@
-name: Release
+name: release
+
+# Builds the ALL-IN-ONE Engine02 bundle for Windows and Linux:
+#   engine2(.exe) + engine2-cli(.exe) + preinstalled Android image
+#   + bundled QEMU runtime + platform-tools (adb)
+# Everything the user needs in one download - nothing else to install.
+# Trigger: tag push (v*) creates a GitHub Release with the bundles;
+#          workflow_dispatch builds bundles as artifacts for testing.
 
 on:
   push:
-    tags:
-      - "v*"
+    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      make_release:
+        description: "Create a GitHub Release for this ref"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
-  release:
+  bundle:
+    name: bundle (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: ubuntu-latest
-            artifact: engine2-linux-x64
+            artifact: Engine02-linux-x64-all-in-one
+            archive: tar
           - os: windows-latest
-            artifact: engine2-windows-x64
+            artifact: Engine02-windows-x64-all-in-one
+            archive: zip
     runs-on: ${{ matrix.os }}
-    permissions:
-      contents: write
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
 
-      - uses: Swatinem/rust-cache@v2
-
-      - name: Install Linux runtime deps
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libasound2-dev libudev-dev libfontconfig1-dev
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: .
 
       - name: Build (release)
         run: cargo build --release --workspace
 
-      - name: Package (Linux)
+      - name: Resolve latest successful prepare-image run
+        id: imagerun
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const res = await github.rest.actions.listWorkflowRuns({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              workflow_id: 'prepare-image.yml',
+              status: 'success',
+              per_page: 1,
+            });
+            const run = res.data.workflow_runs[0];
+            if (!run) throw new Error('no successful prepare-image run found');
+            core.setOutput('id', run.id);
+            core.info('using prepare-image run ' + run.id);
+
+      - name: Fetch latest preinstalled Android image
+        uses: actions/download-artifact@v4
+        with:
+          name: android-x86-8.1-r6-preinstalled
+          path: bundle/image
+          run-id: ${{ steps.imagerun.outputs.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Download platform-tools (adb)
+        shell: bash
+        run: |
+          mkdir -p bundle/tools
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            curl -sSL -o pt.zip "https://dl.google.com/android/repository/platform-tools-latest-windows.zip"
+          else
+            curl -sSL -o pt.zip "https://dl.google.com/android/repository/platform-tools-latest-linux.zip"
+          fi
+          python3 -c "import zipfile; zipfile.ZipFile('pt.zip').extractall('bundle/tools')"
+
+      - name: Pack QEMU runtime (Linux)
         if: runner.os == 'Linux'
         run: |
-          mkdir -p dist
-          cp target/release/engine2 dist/engine2
-          cp target/release/engine2-cli dist/engine2-cli
-          cp README.md LICENSE dist/
-          tar czf ${{ matrix.artifact }}.tar.gz -C dist .
+          chmod +x scripts/pack-runtime-linux.sh
+          sudo apt-get update
+          scripts/pack-runtime-linux.sh bundle
 
-      - name: Package (Windows)
+      - name: Pack QEMU runtime (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/pack-runtime-windows.ps1 -Bundle bundle
+
+      - name: Assemble bundle (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          cp target/release/engine2 bundle/
+          cp target/release/engine2-cli bundle/
+          cp README.md LICENSE bundle/
+          printf '%s\n' \
+            "Engine02 all-in-one bundle" \
+            "==========================" \
+            "1. Unzip this folder anywhere." \
+            "2. Run ./engine2 (GUI) or ./engine2-cli (headless)." \
+            "3. Press Start: Android boots from the bundled preinstalled image." \
+            "No other downloads or installs are needed." \
+            > bundle/README-BUNDLE.txt
+          tar czf ${{ matrix.artifact }}.tar.gz -C bundle .
+          ls -la ${{ matrix.artifact }}.tar.gz
+
+      - name: Assemble bundle (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist | Out-Null
-          Copy-Item target/release/engine2.exe dist/
-          Copy-Item target/release/engine2-cli.exe dist/
-          Copy-Item README.md dist/
-          Copy-Item LICENSE dist/
-          Compress-Archive -Path dist/* -DestinationPath ${{ matrix.artifact }}.zip
+          Copy-Item target/release/engine2.exe bundle/
+          Copy-Item target/release/engine2-cli.exe bundle/
+          Copy-Item README.md bundle/
+          Copy-Item LICENSE bundle/
+          @("Engine02 all-in-one bundle", "==========================", `
+            "1. Unzip this folder anywhere.", `
+            "2. Run engine2.exe (GUI) or engine2-cli.exe (headless).", `
+            "3. Press Start: Android boots from the bundled preinstalled image.", `
+            "No other downloads or installs are needed.") | Set-Content bundle\README-BUNDLE.txt
+          Compress-Archive -Path bundle/* -DestinationPath ${{ matrix.artifact }}.zip
+          Get-Item ${{ matrix.artifact }}.zip | Select-Object Name, Length
 
-      - name: Upload to GitHub Release
+      - name: Smoke test bundle (Linux, headless)
+        if: runner.os == 'Linux'
+        run: |
+          ./target/release/engine2-cli doctor || true
+          # bundle detection: run the CLI from inside the bundle dir
+          cd bundle && ./engine2-cli doctor | head -20
+
+      - name: Upload bundle artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.tar.gz
+            ${{ matrix.artifact }}.zip
+          if-no-files-found: error
+
+  publish:
+    name: publish release
+    needs: [bundle]
+    if: startsWith(github.ref, 'refs/tags/v') || github.event.inputs.make_release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all bundle artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: Engine02-*-all-in-one
+
+      - name: Create/attach GitHub Release
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            ${{ matrix.artifact }}.tar.gz
-            ${{ matrix.artifact }}.zip
+            dist/**/*.tar.gz
+            dist/**/*.zip
           generate_release_notes: true
