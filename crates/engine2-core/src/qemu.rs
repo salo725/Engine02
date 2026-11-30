@@ -176,6 +176,8 @@ pub fn build_launch(
     accel: &str,
     virgl_ok: bool,
     os: OsKind,
+    disk_fmt: &str,
+    qemu_data_dirs: &[PathBuf],
 ) -> Result<LaunchPlan> {
     if cfg.ram_mb < 512 {
         return Err(anyhow!(
@@ -207,9 +209,18 @@ pub fn build_launch(
     args.push("-m".into());
     args.push(format!("{}M", cfg.ram_mb));
 
-    // Guest disk (sparse raw; created by the instance manager when missing).
+    // Guest disk. Format is "raw" for instances created by the guided
+    // installer and "qcow2" for all-in-one bundle overlays (backed by the
+    // bundled read-only system image).
     args.push("-drive".into());
-    args.push(format!("file={},if=virtio,format=raw", disk.display()));
+    args.push(format!("file={},if=virtio,format={disk_fmt}", disk.display()));
+
+    // When running from the all-in-one bundle, point QEMU at its own BIOS /
+    // keymap directories so the binary is fully self-contained.
+    for d in qemu_data_dirs {
+        args.push("-L".into());
+        args.push(d.display().to_string());
+    }
 
     // Guided first-install boot from ISO.
     if let Some(iso) = iso {
@@ -313,6 +324,8 @@ mod tests {
             accel,
             virgl,
             OsKind::Linux,
+            "raw",
+            &[],
         )
         .unwrap()
     }
@@ -352,6 +365,8 @@ mod tests {
             "kvm",
             false,
             OsKind::Linux,
+            "raw",
+            &[],
         )
         .unwrap();
         let j = p.args.join(" ");
@@ -371,10 +386,33 @@ mod tests {
             "kvm",
             false,
             OsKind::Windows,
+            "raw",
+            &[],
         )
         .unwrap();
         let j = p.args.join(" ");
         assert!(!j.contains("audiodev"));
+    }
+
+    #[test]
+    fn qcow2_disk_and_bundle_data_dirs() {
+        let cfg = InstanceConfig::new_default("t");
+        let dirs = vec![PathBuf::from("/opt/Engine02/runtime/qemu/usr/share/qemu")];
+        let p = build_launch(
+            &cfg,
+            Path::new("/opt/Engine02/runtime/qemu/usr/bin/qemu-system-x86_64"),
+            Path::new("/tmp/t/overlay.qcow2"),
+            None,
+            "kvm",
+            false,
+            OsKind::Linux,
+            "qcow2",
+            &dirs,
+        )
+        .unwrap();
+        let j = p.args.join(" ");
+        assert!(j.contains("format=qcow2"));
+        assert!(j.contains("-L /opt/Engine02/runtime/qemu/usr/share/qemu"));
     }
 
     #[test]
@@ -390,6 +428,8 @@ mod tests {
             "kvm",
             false,
             OsKind::Linux,
+            "raw",
+            &[],
         )
         .unwrap();
         let j = p.args.join(" ");

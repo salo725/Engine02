@@ -221,6 +221,8 @@ fn cmd_selftest() -> i32 {
                 "kvm",
                 true,
                 OsKind::Linux,
+                "raw",
+                &[],
             )?;
             let j = plan.args.join(" ");
             anyhow::ensure!(j.contains("-machine pc,accel=kvm"), "machine flag missing");
@@ -346,11 +348,17 @@ fn cmd_start(args: &[String]) -> i32 {
         .and_then(|q| engine2_bridge::perf::AccelInfo::detect(&q).ok())
         .map(|a| a.chosen)
         .unwrap_or_else(|| "tcg".into());
-    let iso = if cfg.installed {
+    let iso = if cfg.installed || cfg.overlay_backed {
         None
     } else {
         cfg.installer_iso.as_ref().map(|p| PathBuf::from(p))
     };
+    let bundle = engine2_core::Bundle::detect();
+    let disk_fmt = if cfg.overlay_backed { "qcow2" } else { "raw" };
+    let data_dirs: Vec<std::path::PathBuf> = bundle
+        .as_ref()
+        .map(|b| b.qemu_data_dirs.clone())
+        .unwrap_or_default();
     let plan = match qemu::build_launch(
         &cfg,
         &qemu,
@@ -359,6 +367,8 @@ fn cmd_start(args: &[String]) -> i32 {
         &accel,
         qemu::supports_device(&qemu, "virtio-gpu-gl"),
         qemu::detect_os(),
+        disk_fmt,
+        &data_dirs,
     ) {
         Ok(p) => p,
         Err(e) => {
@@ -367,7 +377,11 @@ fn cmd_start(args: &[String]) -> i32 {
         }
     };
     println!("{}", plan.cmdline());
-    match instance::start(&plan, &dirs, &cfg.name) {
+    let spawn_env = bundle
+        .as_ref()
+        .map(|b| b.spawn_env())
+        .unwrap_or_default();
+    match instance::start(&plan, &dirs, &cfg.name, &spawn_env) {
         Ok(vm) => {
             println!(
                 "VM started: pid={} adb={} vnc={}",

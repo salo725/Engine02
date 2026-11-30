@@ -61,6 +61,10 @@ pub struct InstanceConfig {
     pub installed: bool,
     /// Path (or file name) of the installer ISO chosen for the guided install.
     pub installer_iso: Option<String>,
+    /// True when this instance boots a qcow2 overlay backed by the bundled
+    /// read-only preinstalled system image (all-in-one bundle mode).
+    #[serde(default)]
+    pub overlay_backed: bool,
 }
 
 impl InstanceConfig {
@@ -81,6 +85,7 @@ impl InstanceConfig {
             port_forwards: Vec::new(),
             installed: false,
             installer_iso: None,
+            overlay_backed: false,
         }
     }
 

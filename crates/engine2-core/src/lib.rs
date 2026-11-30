@@ -7,11 +7,14 @@
 //! The crate is intentionally dependency-light so it can be reused by the
 //! GUI, the CLI and unit tests alike.
 
+pub mod bundle;
 pub mod config;
 pub mod hw;
 pub mod instance;
 pub mod paths;
 pub mod qemu;
+
+pub use bundle::Bundle;
 
 pub use config::{GpuMode, InstanceConfig, Protocol};
 pub use instance::{InstanceDirs, RunningVm};

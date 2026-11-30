@@ -215,6 +215,42 @@ pub fn create_disk(qemu_img: &Path, path: &Path, gib: u32) -> Result<()> {
     Ok(())
 }
 
+/// Build the qemu-img argument list for a copy-on-write overlay backed by
+/// `backing` (the bundled, read-only preinstalled system image).
+pub fn overlay_args(backing: &Path, overlay: &Path, gib: u32) -> Vec<String> {
+    vec![
+        "create".into(),
+        "-f".into(),
+        "qcow2".into(),
+        "-o".into(),
+        format!("backing_file={},backing_fmt=qcow2", backing.display()),
+        overlay.display().to_string(),
+        format!("{gib}G"),
+    ]
+}
+
+/// Create a qcow2 overlay on top of the bundled preinstalled system image.
+/// The base image is never written; all instance data lands in the overlay.
+pub fn create_overlay(qemu_img: &Path, backing: &Path, overlay: &Path, gib: u32) -> Result<()> {
+    if overlay.exists() {
+        return Ok(()); // keep existing data
+    }
+    if let Some(p) = overlay.parent() {
+        std::fs::create_dir_all(p)?;
+    }
+    let out = std::process::Command::new(qemu_img)
+        .args(overlay_args(backing, overlay, gib))
+        .output()
+        .with_context(|| format!("running {}", qemu_img.display()))?;
+    if !out.status.success() {
+        bail!(
+            "qemu-img overlay failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    Ok(())
+}
+
 /// Locate qemu-img next to qemu-system-x86_64 or on PATH.
 pub fn find_qemu_img(qemu: &Path) -> Option<std::path::PathBuf> {
     let name = if cfg!(target_os = "windows") {
@@ -287,5 +323,18 @@ mod tests {
         assert!(GAME_TRIM_PACKAGES.iter().all(|p| !p.contains("gms")));
         assert!(GAME_TRIM_PACKAGES.iter().all(|p| !p.contains("vending")));
         assert!(GAME_TRIM_PACKAGES.len() >= 5);
+    }
+
+    #[test]
+    fn overlay_args_shape() {
+        let args = overlay_args(
+            std::path::Path::new("/opt/Engine02/image/base.qcow2"),
+            std::path::Path::new("/data/inst/disk.img"),
+            8,
+        );
+        let j = args.join(" ");
+        assert!(j.contains("create -f qcow2"));
+        assert!(j.contains("backing_file=/opt/Engine02/image/base.qcow2,backing_fmt=qcow2"));
+        assert!(j.ends_with("8G"));
     }
 }

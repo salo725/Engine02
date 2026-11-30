@@ -54,12 +54,22 @@ impl RunningVm {
 }
 
 /// Spawn the QEMU process for a launch plan, writing a pid file.
-pub fn start(plan: &crate::qemu::LaunchPlan, dirs: &InstanceDirs, name: &str) -> Result<RunningVm> {
+/// `env` carries extra variables for bundled runtimes (e.g. LD_LIBRARY_PATH).
+pub fn start(
+    plan: &crate::qemu::LaunchPlan,
+    dirs: &InstanceDirs,
+    name: &str,
+    env: &[(String, String)],
+) -> Result<RunningVm> {
     dirs.ensure()?;
-    let child = Command::new(&plan.program)
-        .args(&plan.args)
+    let mut cmd = Command::new(&plan.program);
+    cmd.args(&plan.args)
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    for (k, v) in env {
+        cmd.env(k, v);
+    }
+    let child = cmd
         .spawn()
         .with_context(|| format!("failed to spawn {}", plan.program.display()))?;
     let pid = child.id();

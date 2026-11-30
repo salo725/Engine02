@@ -14,6 +14,7 @@ impl eframe::App for Engine2App {
 
         self.draw_top(ctx);
         self.draw_side(ctx);
+        self.draw_right_side(ctx);
         self.draw_status(ctx);
 
         egui::CentralPanel::default().show(ctx, |ui| match self.tab {
@@ -178,6 +179,100 @@ impl Engine2App {
                         ui.small(format!("{} MB / {} cores", cfg.ram_mb, cfg.cpu_cores));
                     });
                 }
+            });
+    }
+
+    // ------------------------------------------------------------------
+    // Right-side quick control panel (LDPlayer-style vertical toolbar)
+    // ------------------------------------------------------------------
+
+    fn draw_right_side(&mut self, ctx: &egui::Context) {
+        egui::SidePanel::right("control_panel")
+            .resizable(false)
+            .default_width(72.0)
+            .show(ctx, |ui| {
+                ui.add_space(6.0);
+                ui.vertical_centered_justified(|ui| {
+                    ui.small("controls");
+                    ui.add_space(4.0);
+
+                    // --- Android navigation ---
+                    if side_btn(ui, "Bk", "Back (Android nav)").clicked() {
+                        self.adb_task(|adb| adb.shell("input keyevent 4")
+                            .map(|_| "Back".into())
+                            .unwrap_or_else(|e| format!("back: {e}")));
+                    }
+                    if side_btn(ui, "Ho", "Home (Android nav)").clicked() {
+                        self.adb_task(|adb| adb.shell("input keyevent 3")
+                            .map(|_| "Home".into())
+                            .unwrap_or_else(|e| format!("home: {e}")));
+                    }
+                    if side_btn(ui, "Re", "Recents (Android nav)").clicked() {
+                        self.adb_task(|adb| adb.shell("input keyevent 187")
+                            .map(|_| "Recents".into())
+                            .unwrap_or_else(|e| format!("recents: {e}")));
+                    }
+                    ui.separator();
+
+                    // --- Volume ---
+                    let cur = self.settings.active().audio_volume as i16;
+                    if side_btn(ui, "V+", "Volume up (+10)").clicked() {
+                        let v = (cur + 10).clamp(0, 100) as u8;
+                        self.settings.active_mut().audio_volume = v;
+                        let _ = self.settings.save();
+                        self.adb_task(move |adb| adb.set_volume_percent(v)
+                            .map(|_| format!("volume {v}%"))
+                            .unwrap_or_else(|e| format!("volume: {e}")));
+                    }
+                    if side_btn(ui, "V-", "Volume down (-10)").clicked() {
+                        let v = (cur - 10).clamp(0, 100) as u8;
+                        self.settings.active_mut().audio_volume = v;
+                        let _ = self.settings.save();
+                        self.adb_task(move |adb| adb.set_volume_percent(v)
+                            .map(|_| format!("volume {v}%"))
+                            .unwrap_or_else(|e| format!("volume: {e}")));
+                    }
+                    ui.separator();
+
+                    // --- Capture / haptics / APK ---
+                    if side_btn(ui, "Cam", "Screenshot (Ctrl+Alt+S)").clicked() {
+                        self.screenshot();
+                    }
+                    if side_btn(ui, "Vib", "Vibrate").clicked() {
+                        self.adb_task(|adb| adb.vibrate(300)
+                            .map(|_| "vibration sent".into())
+                            .unwrap_or_else(|e| format!("vibrate: {e}")));
+                    }
+                    if side_btn(ui, "APK", "Install the .apk path set in the Apps tab").clicked() {
+                        let path = self.install_path.trim().to_string();
+                        if path.is_empty() {
+                            self.log("Set an .apk path in the Apps tab first");
+                        } else {
+                            self.adb_task(move |adb| {
+                                adb.install_apk(std::path::Path::new(&path))
+                                    .map(|out| format!("Install OK: {out}"))
+                                    .unwrap_or_else(|e| format!("Install failed: {e}"))
+                            });
+                        }
+                    }
+                    ui.separator();
+
+                    // --- Modes ---
+                    if ui
+                        .selectable_label(self.keymap_enabled, "Map")
+                        .on_hover_text("Keyboard mapping on/off")
+                        .clicked()
+                    {
+                        self.keymap_enabled = !self.keymap_enabled;
+                    }
+                    if side_btn(ui, "Opt", "Apply performance tunes + game trim").clicked() {
+                        self.optimize_guest();
+                    }
+                    if side_btn(ui, "FS", "Toggle fullscreen").clicked() {
+                        self.fullscreen = !self.fullscreen;
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(self.fullscreen));
+                    }
+                });
             });
     }
 
@@ -963,4 +1058,13 @@ fn gpu_mode_label(mode: GpuMode) -> &'static str {
         GpuMode::Virtio2D => "virtio-gpu 2D",
         GpuMode::Software => "Software (slowest)",
     }
+}
+
+/// Compact square button used in the right-side control panel.
+fn side_btn(ui: &mut egui::Ui, label: &str, tip: &str) -> egui::Response {
+    ui.add_sized(
+        [58.0, 26.0],
+        egui::Button::new(egui::RichText::new(label).size(12.0)),
+    )
+    .on_hover_text(tip)
 }

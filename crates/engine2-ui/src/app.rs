@@ -91,11 +91,15 @@ pub struct Engine2App {
     pub accel: Option<AccelInfo>,
     pub gpu: String,
     pub save_msg: String,
+
+    // All-in-one bundle (exe + Android image + QEMU runtime + adb)
+    pub bundle: Option<engine2_core::Bundle>,
+    pub fullscreen: bool,
 }
 
 impl Engine2App {
     pub fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        let settings = AppSettings::load();
+        let mut settings = AppSettings::load();
         let mut profiles = engine2_keymap::builtin_profiles();
         let user_profiles =
             engine2_keymap::load_profiles(&engine2_core::paths::profiles_dir(&settings.data_root));
@@ -111,11 +115,41 @@ impl Engine2App {
 
         let (tx, rx) = std::sync::mpsc::channel::<String>();
         let (itx, irx) = std::sync::mpsc::channel::<ImgMsg>();
-        let qemu_found = qemu::find_qemu(settings.qemu_path.as_deref());
+
+        // All-in-one bundle first: exe + image + runtime + tools ship together.
+        let bundle = engine2_core::Bundle::detect();
+        if let Some(b) = &bundle {
+            let _ = tx.send(format!("All-in-one bundle detected: {}", b.root.display()));
+            if let Some(img) = &b.system_image {
+                let _ = tx.send(format!(
+                    "Integrated Android system image: {} (no download needed)",
+                    img.file_name().unwrap_or_default().to_string_lossy()
+                ));
+            }
+            if let Some(q) = &b.qemu {
+                let _ = tx.send(format!("Bundled QEMU runtime: {}", q.display()));
+            }
+            if let Some(a) = &b.adb {
+                let _ = tx.send(format!("Bundled adb: {}", a.display()));
+            }
+        }
+
+        // Prefer the bundled QEMU, then an explicit path, then PATH.
+        let qemu_found = match &bundle {
+            Some(b) if b.qemu.is_some() => b.qemu.clone(),
+            _ => qemu::find_qemu(settings.qemu_path.as_deref()),
+        };
         let accel = qemu_found
             .as_deref()
             .and_then(|q| AccelInfo::detect(q).ok());
         let gpu = engine2_bridge::gpu::describe_gpu();
+
+        // Wire bundled adb so the ADB server starts without extra downloads.
+        if let Some(a) = bundle.as_ref().and_then(|b| b.adb.clone()) {
+            if settings.adb_path.is_none() {
+                settings.adb_path = Some(a);
+            }
+        }
 
         let _ = tx.send(format!(
             "Engine02 starting | data root: {}",
@@ -177,6 +211,8 @@ impl Engine2App {
             accel,
             gpu,
             save_msg: String::new(),
+            bundle,
+            fullscreen: false,
         }
     }
 
@@ -200,7 +236,13 @@ impl Engine2App {
         if self.vm_running() {
             return;
         }
-        let Some(qemu) = self.qemu_found.clone() else {
+        // Bundled QEMU wins; fall back to detected/system QEMU.
+        let Some(qemu) = self
+            .bundle
+            .as_ref()
+            .and_then(|b| b.qemu.clone())
+            .or_else(|| self.qemu_found.clone())
+        else {
             self.log("Cannot start: QEMU not found (see Settings tab)");
             return;
         };
@@ -211,29 +253,67 @@ impl Engine2App {
             return;
         }
 
-        // Sparse guest disk via qemu-img.
+        // Disk strategy:
+        //   1) existing instance disk (raw installed disk or bundle overlay)
+        //   2) copy-on-write overlay on top of the bundled preinstalled image
+        //   3) fresh raw disk for the guided ISO install
+        let mut disk_fmt = "raw";
         if !dirs.disk.exists() {
-            match engine2_image::find_qemu_img(&qemu) {
-                Some(qi) => match engine2_image::create_disk(&qi, &dirs.disk, cfg.disk_gib) {
-                    Ok(()) => self.log(format!(
-                        "Created {} GiB sparse disk: {}",
-                        cfg.disk_gib,
-                        dirs.disk.display()
-                    )),
+            let bundle_img = self.bundle.as_ref().and_then(|b| b.system_image.clone());
+            if let Some(base) = bundle_img {
+                let qemu_img = self
+                    .bundle
+                    .as_ref()
+                    .and_then(|b| b.qemu_img.clone())
+                    .or_else(|| engine2_image::find_qemu_img(&qemu));
+                let Some(qi) = qemu_img else {
+                    self.log("qemu-img not found; cannot create the bundle overlay disk");
+                    return;
+                };
+                match engine2_image::create_overlay(&qi, &base, &dirs.disk, 8) {
+                    Ok(()) => {
+                        disk_fmt = "qcow2";
+                        self.settings.active_mut().overlay_backed = true;
+                        let _ = self.settings.save();
+                        self.log(format!(
+                            "Created copy-on-write overlay over bundled image: {}",
+                            dirs.disk.display()
+                        ));
+                    }
                     Err(e) => {
-                        self.log(format!("Disk creation failed: {e}"));
+                        self.log(format!("Overlay creation failed: {e}"));
                         return;
                     }
-                },
-                None => {
-                    self.log("qemu-img not found next to qemu-system-x86_64; cannot create disk");
-                    return;
+                }
+            } else {
+                match engine2_image::find_qemu_img(&qemu) {
+                    Some(qi) => match engine2_image::create_disk(&qi, &dirs.disk, cfg.disk_gib) {
+                        Ok(()) => self.log(format!(
+                            "Created {} GiB sparse disk: {}",
+                            cfg.disk_gib,
+                            dirs.disk.display()
+                        )),
+                        Err(e) => {
+                            self.log(format!("Disk creation failed: {e}"));
+                            return;
+                        }
+                    },
+                    None => {
+                        self.log(
+                            "qemu-img not found next to qemu-system-x86_64; cannot create disk",
+                        );
+                        return;
+                    }
                 }
             }
         }
+        if cfg.overlay_backed {
+            disk_fmt = "qcow2";
+        }
 
-        // Guided installer needs an ISO on first boot.
-        let iso = if cfg.installed {
+        // An existing disk boots directly; a fresh disk needs the guided ISO.
+        let booted_from_disk = cfg.installed || cfg.overlay_backed;
+        let iso = if booted_from_disk {
             None
         } else {
             match &cfg.installer_iso {
@@ -260,6 +340,11 @@ impl Engine2App {
             .map(|a| a.chosen.clone())
             .unwrap_or_else(|| "tcg".to_string());
         let virgl = qemu::supports_device(&qemu, "virtio-gpu-gl");
+        let data_dirs: Vec<PathBuf> = self
+            .bundle
+            .as_ref()
+            .map(|b| b.qemu_data_dirs.clone())
+            .unwrap_or_default();
         let plan = match qemu::build_launch(
             &cfg,
             &qemu,
@@ -268,6 +353,8 @@ impl Engine2App {
             &accel,
             virgl,
             qemu::detect_os(),
+            disk_fmt,
+            &data_dirs,
         ) {
             Ok(p) => p,
             Err(e) => {
@@ -277,7 +364,12 @@ impl Engine2App {
         };
         self.log(format!("Launching: {}", plan.cmdline()));
 
-        match instance::start(&plan, &dirs, &cfg.name) {
+        let spawn_env = self
+            .bundle
+            .as_ref()
+            .map(|b| b.spawn_env())
+            .unwrap_or_default();
+        match instance::start(&plan, &dirs, &cfg.name, &spawn_env) {
             Ok(mut vm) => {
                 // Pipe QEMU stderr into the log.
                 if let Some(stderr) = vm.take_stderr() {
