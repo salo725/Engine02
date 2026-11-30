@@ -38,7 +38,11 @@ jobs:
       - name: Download installer ISO
         run: |
           mkdir -p vm
-          curl -sSL --retry 10 --retry-delay 5 -o vm/android-x86_64-8.1-r6.iso "${{ github.event.inputs.iso_url }}"
+          # Abort stalled transfers instead of hanging: give up if <1KB/s
+          # for 60s, hard cap 15 min, retry failed transfers.
+          curl -sSL --retry 10 --retry-delay 5 --retry-all-errors \
+            --speed-limit 1000 --speed-time 60 --max-time 900 \
+            -o vm/android-x86_64-8.1-r6.iso "${{ github.event.inputs.iso_url }}"
           ls -la vm/
 
       - name: Run unattended install
