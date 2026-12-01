@@ -59,11 +59,27 @@ with captured competitor screenshots):
 
 | Check | Result |
 |---|---|
-| Tests | 36 unit tests green (`cargo test --workspace`) |
+| Tests | unit tests green (`cargo test --workspace`) |
 | Selftest | `engine2-cli selftest` 6/6 PASS |
 | CI | Windows + Linux release builds with caching |
-| Image CI | unattended Android-x86 auto-install in QEMU, screenshot-verified |
+| Image CI | unattended Android-x86 auto-install in QEMU, screenshot-verified + boot-patched |
+| Full-boot verification | real TCG boot reached the Android home screen (no KVM required) |
 | Docs | [Reverse engineering](docs/REVERSE_ENGINEERING.md) - [Architecture](docs/ARCHITECTURE.md) - [Status](docs/IMPLEMENTATION_STATUS.md) |
+
+### Boot reliability (v0.2.1)
+
+The bundled image boots hands-off on ANY host, including those without
+KVM/WHPX (pure software emulation). Fixes baked into the image by
+`scripts/patch_image.py` and into the engine launch:
+
+| Problem | Fix |
+|---|---|
+| Boot stalls at "found at /dev/vda1" under TCG (guest APIC/timer) | `noapic` on every GRUB kernel line |
+| Kernel panic in `ttm_bo_vm_open` (bochs-drm TTM use-after-free) the moment SurfaceFlinger starts -> reboot loop | engine launches `-vga cirrus` (no DRM/KMS driver; built-in vesafb gives fb0) |
+| Black guest screen with no framebuffer | `vga=791` -> VESA 1024x768 graphics mode |
+| ext4 remounts read-only (dirty bitmaps) -> zygote aborts "dalvik-cache ownership" | `e2fsck -fy` in CI + after every image patch |
+| ADB unreachable (adbd USB-only, DHCP starts late) | `persist.adb.tcp.port=5555`, `ro.adb.secure=0`, early static slirp IP 10.0.2.15 |
+| zygote JNI aborts on feature-poor CPUs | engine launches `-cpu max` under TCG |
 
 ## Quick start (all-in-one bundle)
 
