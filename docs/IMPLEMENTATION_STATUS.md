@@ -14,6 +14,8 @@ built on GitHub Actions for Windows and Linux.
 | GUI under Xvfb | runs, renders; screenshot: `docs/screenshots/ui-main-bundle.png` (right panel + bundled qemu in status bar) |
 | Image CI | `prepare-image.yml`: unattended Android-x86 auto-install driven through the QEMU monitor, screendumps archived as artifacts |
 | CI | Windows + Linux builds with rust-cache (see Actions tab) |
+| Release v0.2.0 | all-in-one bundles published: Engine02-linux-x64-all-in-one.tar.gz (904 MB) + Engine02-windows-x64-all-in-one.zip (1124 MB) |
+| Live boot on CI | bundled Android-x86 boots inside the real UI: `docs/screenshots/ui-android-booting.png` (GRUB -> /dev/vda1) |
 
 ## v0.2 additions (this release's focus: "one download, everything included")
 
