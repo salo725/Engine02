@@ -157,12 +157,10 @@ jobs:
           sleep 3
           cd bundle
           DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 ./engine2 --autostart > gui.log 2>&1 &
-          sleep 100
-          DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-100s.png || true
-          sleep 140
-          DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-240s.png || true
-          sleep 180
-          DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-420s.png || true
+          for t in 100 240 420 720; do
+            sleep $(( t == 100 ? 100 : (t == 240 ? 140 : (t == 420 ? 180 : 300)) ))
+            DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-${t}s.png || true
+          done
           cat gui.log | head -40
 
       - name: Upload GUI verification screenshots

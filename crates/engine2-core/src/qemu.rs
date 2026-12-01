@@ -120,12 +120,29 @@ pub fn supports_device(qemu: &Path, name_contains: &str) -> bool {
         .unwrap_or(false)
 }
 
+/// Is /dev/kvm actually usable? Some CI runners expose /dev/kvm as a device
+/// node the user cannot open ("Permission denied"), which makes QEMU exit at
+/// startup. `qemu -accel help` still LISTS kvm there, so we must test-open it.
+pub fn kvm_usable() -> bool {
+    if cfg!(target_os = "windows") {
+        return false; // WHPX is chosen on Windows instead; no /dev/kvm there.
+    }
+    match std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/kvm")
+    {
+        Ok(_) => true,
+        Err(_) => false,
+    }
+}
+
 /// Choose an accelerator: KVM on Linux, WHPX on Windows, TCG as last resort.
 pub fn pick_accel(available: &[String], os: OsKind) -> &'static str {
     let has = |n: &str| available.iter().any(|a| a == n);
     match os {
         OsKind::Linux => {
-            if has("kvm") {
+            if has("kvm") && kvm_usable() {
                 "kvm"
             } else if has("xen") {
                 "xen"

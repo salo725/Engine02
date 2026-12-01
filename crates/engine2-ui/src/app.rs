@@ -1,7 +1,7 @@
 //! Engine02 application state and lifecycle.
 
 use eframe::egui;
-use engine2_bridge::adb::AdbClient;
+use engine2_bridge::adb::{ensure_server_running, AdbClient};
 use engine2_bridge::perf::AccelInfo;
 use engine2_bridge::vnc::{self, ToVnc, VncHandle};
 use engine2_core::instance::{self, InstanceDirs};
@@ -425,9 +425,16 @@ impl Engine2App {
                 // Boot watcher: adb connect + sys.boot_completed polling.
                 let boot_flag = self.boot_done.clone();
                 let log = self.log_tx.clone();
+                let adb_bins = self
+                    .bundle
+                    .as_ref()
+                    .and_then(|b| b.adb.clone())
+                    .into_iter()
+                    .chain(self.settings.adb_path.clone())
+                    .collect::<Vec<_>>();
                 std::thread::spawn(move || {
                     let adb = AdbClient::for_instance(&cfg);
-                    match adb.ensure_server() {
+                    match ensure_server_running(&adb_bins) {
                         Ok(()) => {
                             tlog(&log, "ADB server reachable".into());
                             match adb.connect_guest() {
