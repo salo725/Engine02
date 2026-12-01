@@ -73,7 +73,11 @@ impl InstanceConfig {
             name: name.into(),
             adb_port: 5555,
             vnc_display: 1,
-            ram_mb: 2048,
+            // 3 GB: Android 8.1 with GMS + dual zygote + webview_zygote does
+            // not survive first boot (watchdog kills system_server in a
+            // lowmem loop) inside 2 GB. Users can still dial it down in the
+            // Settings tab for very small hosts.
+            ram_mb: 3072,
             cpu_cores: 4,
             width: 1280,
             height: 720,
