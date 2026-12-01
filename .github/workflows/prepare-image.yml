@@ -72,6 +72,11 @@ jobs:
           QEMU: qemu-system-x86_64
           VM_RAM: "2048"
 
+      - name: Patch image for reliable boots (noapic nomodeset vga=791 + fsck)
+        run: |
+          sudo apt-get install -y e2fsprogs
+          python3 scripts/patch_image.py vm/android-x86-8.1-r6-preinstalled.qcow2
+
       - name: Upload screenshots (verification)
         uses: actions/upload-artifact@v4
         with:

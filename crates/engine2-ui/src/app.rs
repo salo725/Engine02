@@ -448,7 +448,7 @@ impl Engine2App {
                                     );
                                 }
                             }
-                            match adb.wait_boot(std::time::Duration::from_secs(300)) {
+                            match adb.wait_boot(std::time::Duration::from_secs(900)) {
                                 Ok(true) => {
                                     boot_flag.store(true, Ordering::Relaxed);
                                     tlog(&log, "Guest boot completed".into());
@@ -456,7 +456,7 @@ impl Engine2App {
                                     let _ = adb.set_volume_percent(cfg.audio_volume);
                                 }
                                 Ok(false) => {
-                                    tlog(&log, "Guest boot timeout (300s)".into());
+                                    tlog(&log, "Guest boot timeout (900s)".into());
                                 }
                                 Err(e) => {
                                     tlog(&log, format!("Boot watcher error: {e}"));

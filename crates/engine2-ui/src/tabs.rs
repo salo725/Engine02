@@ -409,7 +409,11 @@ impl Engine2App {
             ui.painter().text(
                 egui::pos2(rect.center().x, rect.bottom() - 14.0),
                 egui::Align2::CENTER_CENTER,
-                "Booting - complete the guided installer inside this screen on first boot",
+                if self.bundle.as_ref().and_then(|b| b.system_image.clone()).is_some() {
+                    "Booting the bundled preinstalled Android image - first boot can take several minutes on software rendering"
+                } else {
+                    "Booting - complete the guided installer inside this screen on first boot"
+                },
                 egui::TextStyle::Small.resolve(ui.style()),
                 egui::Color32::from_rgb(240, 200, 60),
             );

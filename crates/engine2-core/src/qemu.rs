@@ -216,10 +216,16 @@ pub fn build_launch(
     args.push("-machine".into());
     args.push(format!("pc,accel={accel}"));
 
-    // CPU model: host passthrough only under KVM (WHPX/TCG use defaults).
+    // CPU model: host passthrough under KVM. TCG needs `-cpu max` because the
+    // default qemu64 CPU lacks SSE4.2/POPCNT-class features that ART's
+    // preloaded framework code paths rely on, which used to end in zygote
+    // JNI aborts mid-boot. WHPX keeps its safe defaults.
     if accel == "kvm" {
         args.push("-cpu".into());
         args.push("host".into());
+    } else if accel == "tcg" {
+        args.push("-cpu".into());
+        args.push("max".into());
     }
 
     args.push("-smp".into());
@@ -256,8 +262,20 @@ pub fn build_launch(
     // SeaBIOS/GRUB/kernel fbcon render to the display the VNC server mirrors.
     // A bare virtio-gpu device has no console output on Android-x86 8.1/9
     // (no fbcon backend), which leaves the guest screen permanently black.
+    //
+    // The DEFAULT VGA (QEMU "std", i.e. the bochs device) must be avoided:
+    // the Android-x86 8.1 kernel binds its bochs-drm KMS driver to it, and
+    // that driver dies in a TTM use-after-free (ttm_bo_vm_open -> kernel
+    // panic -> reboot loop) as soon as SurfaceFlinger opens the DRM device.
+    // cirrus-vga has no DRM/KMS driver in this kernel at all - the built-in
+    // vesafb provides /dev/graphics/fb0 instead - so it is both stable and
+    // visible. Users can still override via extra_qemu_args ("-vga ...").
     let want_virgl =
         matches!(cfg.gpu_mode, GpuMode::Auto | GpuMode::Virgl) && os == OsKind::Linux && virgl_ok;
+    let user_sets_vga = cfg
+        .extra_qemu_args
+        .iter()
+        .any(|a| a.trim().eq("-vga") || a.trim().starts_with("-vga"));
     match cfg.gpu_mode {
         GpuMode::Software => {
             args.extend(["-display".into(), "none".into()]);
@@ -271,6 +289,10 @@ pub fn build_launch(
         _ => {
             args.extend(["-display".into(), "none".into()]);
         }
+    }
+    if !want_virgl && !user_sets_vga {
+        args.push("-vga".into());
+        args.push("cirrus".into());
     }
 
     // Embedded guest screen over VNC (Engine02 renders it inside the UI).
