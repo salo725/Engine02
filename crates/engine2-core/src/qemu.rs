@@ -389,14 +389,39 @@ mod tests {
     }
 
     #[test]
-    fn tcg_falls_back_to_default_vga() {
+    fn tcg_falls_back_to_cirrus_vga() {
         let p = plan("tcg", false);
         let j = p.args.join(" ");
         assert!(j.contains("accel=tcg"));
         assert!(!j.contains("egl-headless"));
-        // No virtio-gpu device: the default VGA must stay so the guest
-        // console (SeaBIOS/GRUB/fbcon) is visible over VNC.
+        // No virtio-gpu device; the bochs/std VGA panics this kernel's
+        // bochs-drm KMS driver (TTM use-after-free), so TCG boots with
+        // cirrus (vesafb gives the guest a visible framebuffer instead).
         assert!(!j.contains("virtio-gpu"));
+        assert!(j.contains("-vga cirrus"));
+        assert!(j.contains("-cpu max"));
+    }
+
+    #[test]
+    fn user_vga_override_wins() {
+        let mut cfg = InstanceConfig::new_default("t");
+        cfg.extra_qemu_args = vec!["-vga".into(), "std".into()];
+        let p = build_launch(
+            &cfg,
+            Path::new("/usr/bin/qemu-system-x86_64"),
+            Path::new("/tmp/t/disk.img"),
+            None,
+            "tcg",
+            false,
+            OsKind::Linux,
+            "qcow2",
+            &[],
+            None,
+        )
+        .expect("launch plan");
+        let j = p.args.join(" ");
+        assert!(j.contains("-vga std"));
+        assert!(!j.contains("-vga cirrus"));
     }
 
     #[test]
