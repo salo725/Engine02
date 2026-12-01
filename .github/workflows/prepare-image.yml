@@ -108,7 +108,7 @@ jobs:
     name: boot image inside the real UI (screenshot)
     needs: [build-image]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -162,10 +162,26 @@ jobs:
           sleep 3
           cd bundle
           DISPLAY=:99 LIBGL_ALWAYS_SOFTWARE=1 ./engine2 --autostart > gui.log 2>&1 &
-          for t in 100 240 420 720; do
-            sleep $(( t == 100 ? 100 : (t == 240 ? 140 : (t == 420 ? 180 : 300)) ))
+          # First boots run a full dexopt under TCG - allow up to ~22 minutes.
+          BOOTED=no
+          ADB=./tools/platform-tools/adb
+          $ADB start-server || true
+          for t in 100 240 420 660 900 1140 1320; do
+            prev=$(( t - (t == 100 ? 100 : t - 240 > 240 ? 240 : 240) ))
+            sleep $t
             DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-${t}s.png || true
+            $ADB connect 127.0.0.1:5555 >/dev/null 2>&1 || true
+            BC=$(timeout 10 $ADB -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ' || true)
+            echo "[t${t}s] boot_completed='$BC'"
+            if [ "$BC" = "1" ]; then
+              BOOTED=yes
+              sleep 30
+              DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-home.png || true
+              echo "ANDROID BOOT COMPLETED at t=${t}s" | tee boot-result.txt
+              break
+            fi
           done
+          echo "BOOTED=$BOOTED" | tee -a boot-result.txt
           cat gui.log | head -40
 
       - name: Upload GUI verification screenshots
