@@ -13,10 +13,20 @@ New-Item -ItemType Directory -Force -Path "$RT", "$Bundle\image", "$Bundle\tools
 
 Write-Host "[pack-runtime-windows] resolving latest QEMU Windows installer"
 $page = Invoke-WebRequest -Uri "https://qemu.weilnetz.de/x86_64/" -UseBasicParsing
-$exe = ($page.Links | Where-Object { $_.href -match '^qemu.*w64-setup.*\.exe$' } |
+$exe = ($page.Links | Where-Object { $_.href -match 'qemu.*w64-setup.*\.exe$' } |
         Select-Object -Last 1).href
+if (-not $exe) {
+  # Fallback: scrape the raw HTML (some PowerShell builds expose no .Links).
+  if ($page.Content -match 'href="([^"]*qemu[^"]*w64-setup[^"]*\.exe)"') {
+    $exe = $Matches[1]
+  }
+}
 if (-not $exe) { throw "could not find a QEMU installer on qemu.weilnetz.de" }
-$url = "https://qemu.weilnetz.de/x86_64/$exe"
+if ($exe -match '^https?://') {
+  $url = $exe
+} else {
+  $url = "https://qemu.weilnetz.de/x86_64/$exe"
+}
 Write-Host "  downloading $url"
 Invoke-WebRequest -Uri $url -OutFile "$env:TEMP\qemu-setup.exe" -MaximumRedirection 10
 
