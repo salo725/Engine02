@@ -378,7 +378,7 @@ mod tests {
         let p = plan("kvm", true);
         let j = p.args.join(" ");
         assert!(j.contains("-machine pc,accel=kvm"));
-        assert!(j.contains("-m 2048M"));
+        assert!(j.contains("-m 3072M"));
         assert!(j.contains("-smp 4"));
         assert!(j.contains("hostfwd=tcp:127.0.0.1:5555-:5555"));
         assert!(j.contains("-vnc 127.0.0.1:1"));
