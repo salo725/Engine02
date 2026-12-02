@@ -166,18 +166,19 @@ jobs:
           BOOTED=no
           ADB=./tools/platform-tools/adb
           $ADB start-server || true
-          for t in 100 240 420 660 900 1140 1320; do
-            prev=$(( t - (t == 100 ? 100 : t - 240 > 240 ? 240 : 240) ))
-            sleep $t
-            DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-${t}s.png || true
+          T=0
+          for DL in 100 140 180 240 240 240 180; do
+            sleep $DL
+            T=$((T + DL))
+            DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-${T}s.png || true
             $ADB connect 127.0.0.1:5555 >/dev/null 2>&1 || true
             BC=$(timeout 10 $ADB -s 127.0.0.1:5555 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r\n ' || true)
-            echo "[t${t}s] boot_completed='$BC'"
+            echo "[t${T}s] boot_completed='$BC'"
             if [ "$BC" = "1" ]; then
               BOOTED=yes
               sleep 30
               DISPLAY=:99 ffmpeg -y -loglevel error -f x11grab -video_size 1280x860 -i :99 -frames:v 1 shot-home.png || true
-              echo "ANDROID BOOT COMPLETED at t=${t}s" | tee boot-result.txt
+              echo "ANDROID BOOT COMPLETED at t=${T}s" | tee boot-result.txt
               break
             fi
           done
